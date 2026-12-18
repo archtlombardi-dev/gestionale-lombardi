@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gestionale Cantieri</title>
+  <meta name="theme-color" content="#1f2d3d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cantieri">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/"><img src="icons/icon.svg" alt="" width="28" height="28"> <span>Cantieri</span></a>
+    <nav class="nav">
+      <a href="#/" data-nav="">Cantieri</a>
+      <a href="#/promemoria" data-nav="promemoria">Da verificare</a>
+      <a href="#/impostazioni" data-nav="impostazioni">Impostazioni</a>
+    </nav>
+  </header>
+
+  <main id="app"><div class="vuoto">Caricamento…</div></main>
+
+  <div id="stampa" hidden></div>
+  <dialog id="modal"></dialog>
+  <div id="toasts"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/dati.js"></script>
+  <script src="js/documenti.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
