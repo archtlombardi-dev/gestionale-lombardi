@@ -3,15 +3,15 @@
 
 const DB = (() => {
   const NOME = 'gestionale-cantieri';
-  const VERSIONE = 1;
-  const STORES = ['cantieri', 'visite', 'foto', 'promemoria', 'forniture', 'sal', 'impostazioni'];
-  const COLLEGATI = ['visite', 'foto', 'promemoria', 'forniture', 'sal'];
+  const STORES = ['cantieri', 'visite', 'foto', 'promemoria', 'forniture', 'sal', 'preventivi', 'fatture', 'impostazioni'];
+  const COLLEGATI = ['visite', 'foto', 'promemoria', 'forniture', 'sal', 'preventivi', 'fatture'];
   let dbp = null;
 
-  function apri() {
-    if (dbp) return dbp;
-    dbp = new Promise((res, rej) => {
-      const r = indexedDB.open(NOME, VERSIONE);
+  /* Apre l'archivio alla versione attuale e, se manca qualche contenitore
+     (prima installazione o nuova versione dell'app), lo aggiorna creandolo. */
+  function apriVersione(versione) {
+    return new Promise((res, rej) => {
+      const r = versione ? indexedDB.open(NOME, versione) : indexedDB.open(NOME);
       r.onupgradeneeded = () => {
         const db = r.result;
         for (const s of STORES) {
@@ -23,8 +23,23 @@ const DB = (() => {
       };
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
-      r.onblocked = () => rej(new Error('Database bloccato: chiudi le altre schede del gestionale.'));
+      r.onblocked = () => rej(new Error('Archivio bloccato: chiudi le altre schede del gestionale e ricarica.'));
     });
+  }
+  function apri() {
+    if (dbp) return dbp;
+    dbp = (async () => {
+      let db = await apriVersione();
+      if (STORES.some((s) => !db.objectStoreNames.contains(s))) {
+        const v = db.version + 1;
+        db.close();
+        db = await apriVersione(v);
+      }
+      // se un'altra scheda aggiorna l'archivio, questa si ricarica
+      db.onversionchange = () => { db.close(); location.reload(); };
+      return db;
+    })();
+    dbp.catch(() => { dbp = null; });
     return dbp;
   }
 

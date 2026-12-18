@@ -210,6 +210,34 @@ legend { font-weight: 700; padding: 0 .4rem; color: var(--blu-2); }
 .kpi .card { display: flex; flex-direction: column; gap: .2rem; }
 .kpi strong { font-size: 1.5rem; }
 
+/* Preventivo e fatture */
+.kpi-5 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 1rem; }
+.kpi-5 .card { margin-bottom: 0; }
+.kpi-5 strong { font-size: 1.25rem; }
+.verde { color: var(--verde); }
+.sez-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .6rem; }
+.sez-head h2 { margin: 0; }
+.spazio { margin-top: 1rem; }
+.preventivo { border: 1px solid var(--bordo); border-radius: 8px; padding: .8rem; margin-bottom: .8rem; }
+.preventivo.rif { border-color: #9ae6b4; background: #f7fdf9; }
+.prev-head { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; align-items: baseline; }
+.prev-head h3 { margin: 0 0 .3rem; }
+.prev-corpo { display: grid; grid-template-columns: 1fr minmax(240px, 320px); gap: 1rem; align-items: start; }
+.tabella.voci { border: 1px solid #f0f1f3; }
+.num { text-align: right !important; white-space: nowrap; }
+.totali { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.totali th { text-align: left; font-weight: 500; color: #4b5563; padding: .25rem 0; }
+.totali td { text-align: right; padding: .25rem 0; white-space: nowrap; }
+.totali tr.tot th, .totali tr.tot td { font-weight: 700; color: var(--testo); border-top: 1px solid var(--bordo); }
+.tabella .riga-tot th { background: #f8fafc; color: var(--testo); font-size: .88rem; }
+.badge.p-accettato { background: #dcfce7; color: #166534; }
+.badge.p-inviato { background: #e0e7ff; color: #3730a3; }
+.badge.p-rifiutato { background: #fee2e2; color: #991b1b; }
+.voce-riga { display: grid; grid-template-columns: 1fr 130px auto; gap: .4rem; margin-bottom: .4rem; }
+#calc-box { margin: .6rem 0; background: #f8fafc; border-radius: 8px; padding: .4rem .8rem; }
+.campo-check { align-self: end; min-height: 42px; align-items: center; }
+@media (max-width: 640px) { .prev-corpo { grid-template-columns: 1fr; } .voce-riga { grid-template-columns: 1fr 100px auto; } }
+
 /* Documenti */
 .griglia-doc { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
 .doc-btn { display: flex; flex-direction: column; gap: .3rem; text-align: left; cursor: pointer; font: inherit; margin: 0; }

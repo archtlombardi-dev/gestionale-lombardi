@@ -1,7 +1,7 @@
 /* Service worker: rende l'app utilizzabile anche senza connessione in cantiere */
-const CACHE = 'cantieri-v1';
+const CACHE = 'cantieri-v2';
 const FILE = [
-  './', 'index.html', 'css/style.css', 'js/util.js', 'js/db.js', 'js/dati.js', 'js/documenti.js', 'js/app.js',
+  './', 'index.html', 'css/style.css?v=2', 'js/util.js?v=2', 'js/db.js?v=2', 'js/dati.js?v=2', 'js/documenti.js?v=2', 'js/app.js?v=2',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
@@ -14,10 +14,10 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then((r) => {
+    fetch(e.request, { cache: 'no-cache' }).then((r) => {
       const copia = r.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copia));
       return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    }).catch(() => caches.match(e.request).then((r) => r || caches.match(e.request, { ignoreSearch: true })))
   );
 });

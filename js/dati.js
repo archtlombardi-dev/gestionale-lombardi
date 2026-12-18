@@ -206,3 +206,22 @@ function avanzamento(c) {
 function nomeFase(id) {
   return FASI_ID[id]?.nome || '';
 }
+
+const STATI_PREVENTIVO = { bozza: 'Bozza', inviato: 'Inviato', accettato: 'Accettato', rifiutato: 'Rifiutato' };
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+/** Importi di un documento: cassa previdenziale e IVA sull'imponibile, ritenuta d'acconto sul solo compenso */
+function calcolaImporti(imponibile, x) {
+  const imp = round2(imponibile);
+  const cassa = round2(imp * (Number(x.cassaPerc) || 0) / 100);
+  const iva = round2((imp + cassa) * (Number(x.ivaPerc) || 0) / 100);
+  const totale = round2(imp + cassa + iva);
+  const ritenuta = round2(imp * (Number(x.ritenutaPerc) || 0) / 100);
+  return { imp, cassa, iva, totale, ritenuta, netto: round2(totale - ritenuta) };
+}
+const imponibilePreventivo = (p) => round2((p.voci || []).reduce((s, v) => s + (Number(v.importo) || 0), 0));
+/** Il preventivo di riferimento: l'ultimo accettato, altrimenti l'ultimo non rifiutato */
+function preventivoRiferimento(lista) {
+  const ord = [...lista].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.creato || 0) - (a.creato || 0));
+  return ord.find((p) => p.stato === 'accettato') || ord.find((p) => p.stato !== 'rifiutato') || null;
+}

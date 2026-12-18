@@ -10,7 +10,7 @@ const actions = {}, changes = {}, submits = {};
 
 const TABS = [
   ['riepilogo', 'Riepilogo'], ['fasi', 'Fasi'], ['visite', 'Visite e verbali'], ['foto', 'Foto'],
-  ['promemoria', 'Da verificare'], ['forniture', 'Forniture'], ['sal', 'SAL'], ['documenti', 'Documenti'],
+  ['promemoria', 'Da verificare'], ['forniture', 'Forniture'], ['sal', 'SAL'], ['economico', 'Preventivo e fatture'], ['documenti', 'Documenti'],
 ];
 
 const CAMPI_CANTIERE = [
@@ -55,6 +55,13 @@ const CAMPI_CANTIERE = [
   { gruppo: 'Note', campi: [
     { k: 'note', label: 'Note', type: 'textarea', full: true, rows: 4 },
   ] },
+];
+
+const CAMPI_FATTURAZIONE = [
+  { k: 'cassaPerc', label: 'Cassa previdenziale % (es. Inarcassa 4)', type: 'number', min: 0, max: 100, step: '0.01' },
+  { k: 'ivaPerc', label: 'IVA % (0 nel regime forfettario)', type: 'number', min: 0, max: 100, step: '0.01' },
+  { k: 'ritenutaPerc', label: 'Ritenuta d\'acconto % (se il cliente è sostituto d\'imposta)', type: 'number', min: 0, max: 100, step: '0.01' },
+  { k: 'giorniPagamento', label: 'Giorni per il pagamento delle fatture', type: 'number', min: 0, step: 1 },
 ];
 
 const CAMPI_IMP = [
@@ -210,7 +217,7 @@ changes['prom-fatto'] = async (el) => {
    ====================================================================== */
 
 async function vistaDashboard() {
-  const [cantieri, prom, visite] = await Promise.all([DB.all('cantieri'), DB.all('promemoria'), DB.all('visite')]);
+  const [cantieri, prom, visite, fatture] = await Promise.all([DB.all('cantieri'), DB.all('promemoria'), DB.all('visite'), DB.all('fatture')]);
   const filtro = ctx.filtroDash || 'attivo';
   ctx = { vista: 'dashboard', cantieri, prom, visite, filtroDash: filtro, q: '' };
   const nomi = Object.fromEntries(cantieri.map((c) => [c.id, c.nome]));
@@ -237,8 +244,19 @@ async function vistaDashboard() {
         ${scaduti ? `<p class="scad scaduta">${scaduti} promemoria scadut${scaduti === 1 ? 'o' : 'i'}</p>` : ''}
         ${aperti.length ? `<ul class="prom-list">${aperti.slice(0, 15).map((p) => htmlPromemoria(p, { nomeCantiere: nomi[p.cantiereId] })).join('')}</ul>
           ${aperti.length > 15 ? '<a href="#/promemoria">Vedi tutti →</a>' : ''}` : '<p class="muted">Nessun promemoria aperto.</p>'}
+        ${htmlDaIncassare(fatture.filter((f) => nomi[f.cantiereId]), nomi)}
       </aside>
     </div>`;
+}
+
+function htmlDaIncassare(fatture, nomi) {
+  const aperte = fatture.filter((f) => !f.incassata).sort((a, b) => (a.scadenza || '9').localeCompare(b.scadenza || '9'));
+  if (!aperte.length) return '';
+  const tot = aperte.reduce((s, f) => s + calcolaImporti(f.imponibile, f).netto, 0);
+  return `<h2 class="spazio">Fatture da incassare</h2>
+    <p><strong>${fmtEuro(tot)}</strong> <span class="muted piccolo">su ${aperte.length} fattur${aperte.length === 1 ? 'a' : 'e'}</span></p>
+    <ul class="lista-semplice">${aperte.slice(0, 8).map((f) => `<li><a href="#/cantiere/${f.cantiereId}/economico">n. ${esc(f.numero)} – ${esc(nomi[f.cantiereId])}</a>
+      <div class="prom-meta" style="padding-left:0">${fmtEuro(calcolaImporti(f.imponibile, f).netto)} ${htmlScadenza(f.scadenza, false)}</div></li>`).join('')}</ul>`;
 }
 
 function htmlListaCantieri() {
@@ -350,10 +368,10 @@ submits.cantiere = async (form) => {
    ====================================================================== */
 
 async function caricaCollegati(cid) {
-  const [visite, foto, prom, forn, sal] = await Promise.all(['visite', 'foto', 'promemoria', 'forniture', 'sal'].map((s) => DB.byCantiere(s, cid)));
+  const [visite, foto, prom, forn, sal, prev, fatt] = await Promise.all(['visite', 'foto', 'promemoria', 'forniture', 'sal', 'preventivi', 'fatture'].map((s) => DB.byCantiere(s, cid)));
   visite.sort((a, b) => (b.data + (b.ora || '')).localeCompare(a.data + (a.ora || '')) || (b.numero || 0) - (a.numero || 0));
   foto.sort((a, b) => (b.data || '').localeCompare(a.data || '') || (a.creato || 0) - (b.creato || 0));
-  return { visite, foto, prom, forn, sal };
+  return { visite, foto, prom, forn, sal, prev, fatt };
 }
 
 async function vistaCantiere(c, tab) {
@@ -393,6 +411,7 @@ function htmlTab() {
     case 'promemoria': return tabPromemoria();
     case 'forniture': return tabForniture();
     case 'sal': return tabSal();
+    case 'economico': return tabEconomico();
     case 'documenti': return tabDocumenti();
     default: return tabRiepilogo();
   }
@@ -1064,6 +1083,297 @@ actions['sal-modifica'] = async (el) => {
   aggiornaTab();
 };
 
+/* ---------- Preventivo e fatture ---------- */
+
+const percDefault = () => ({
+  cassaPerc: IMP.cassaPerc ?? 4,
+  ivaPerc: IMP.ivaPerc ?? 22,
+  ritenutaPerc: IMP.ritenutaPerc ?? 0,
+});
+const euro = (n) => fmtEuro(n || 0);
+
+function riepilogoEconomico(prev, fatt) {
+  const rif = preventivoRiferimento(prev);
+  const preventivo = rif ? imponibilePreventivo(rif) : 0;
+  let fatturato = 0, incassato = 0, daIncassare = 0, scadute = 0;
+  for (const f of fatt) {
+    const c = calcolaImporti(f.imponibile, f);
+    fatturato += c.imp;
+    if (f.incassata) incassato += c.netto;
+    else {
+      daIncassare += c.netto;
+      if (f.scadenza && giorniA(f.scadenza) < 0) scadute++;
+    }
+  }
+  return { rif, preventivo, fatturato: round2(fatturato), daFatturare: round2(Math.max(0, preventivo - fatturato)), incassato: round2(incassato), daIncassare: round2(daIncassare), scadute };
+}
+
+function htmlAllegato(store, r) {
+  return r.allegato ? `<button class="btn small" data-act="allegato-apri" data-s="${store}" data-id="${r.id}" title="${esc(r.allegatoNome || '')}">📎 ${esc(r.allegatoNome || 'Allegato')}</button>` : '';
+}
+function htmlTotali(c, x) {
+  return `<table class="totali">
+    <tr><th>Imponibile</th><td>${euro(c.imp)}</td></tr>
+    ${Number(x.cassaPerc) ? `<tr><th>Cassa previdenziale ${esc(x.cassaPerc)}%</th><td>${euro(c.cassa)}</td></tr>` : ''}
+    <tr><th>IVA ${esc(x.ivaPerc || 0)}%</th><td>${euro(c.iva)}</td></tr>
+    <tr class="tot"><th>Totale</th><td>${euro(c.totale)}</td></tr>
+    ${Number(x.ritenutaPerc) ? `<tr><th>Ritenuta d'acconto ${esc(x.ritenutaPerc)}%</th><td>− ${euro(c.ritenuta)}</td></tr><tr class="tot"><th>Netto a pagare</th><td>${euro(c.netto)}</td></tr>` : ''}
+  </table>`;
+}
+
+function tabEconomico() {
+  const { prev, fatt } = ctx;
+  const r = riepilogoEconomico(prev, fatt);
+  const prevOrd = [...prev].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.creato || 0) - (a.creato || 0));
+  const fattOrd = [...fatt].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.creato || 0) - (a.creato || 0));
+  return `<div class="kpi kpi-5">
+      <div class="card"><span class="muted">Preventivo${r.rif ? ` (${STATI_PREVENTIVO[r.rif.stato].toLowerCase()})` : ''}</span><strong>${euro(r.preventivo)}</strong><span class="muted piccolo">imponibile</span></div>
+      <div class="card"><span class="muted">Fatturato</span><strong>${euro(r.fatturato)}</strong>
+        ${r.preventivo ? `<div class="progress"><span style="width:${Math.min(100, Math.round(r.fatturato / r.preventivo * 100))}%"></span></div><span class="muted piccolo">${Math.round(r.fatturato / r.preventivo * 100)}% del preventivo</span>` : '<span class="muted piccolo">imponibile</span>'}</div>
+      <div class="card"><span class="muted">Da fatturare</span><strong>${euro(r.daFatturare)}</strong><span class="muted piccolo">imponibile</span></div>
+      <div class="card"><span class="muted">Incassato</span><strong class="verde">${euro(r.incassato)}</strong><span class="muted piccolo">netto ricevuto</span></div>
+      <div class="card"><span class="muted">Da incassare</span><strong class="${r.scadute ? 'rosso' : ''}">${euro(r.daIncassare)}</strong>${r.scadute ? `<span class="scad scaduta">${r.scadute} fattur${r.scadute === 1 ? 'a scaduta' : 'e scadute'}</span>` : '<span class="muted piccolo">netto atteso</span>'}</div>
+    </div>
+
+    <section class="card">
+      <div class="sez-head"><h2>Preventivi</h2><button class="btn primary small" data-act="prev-modifica">+ Nuovo preventivo</button></div>
+      ${prevOrd.length ? prevOrd.map((p) => {
+        const c = calcolaImporti(imponibilePreventivo(p), p);
+        return `<article class="preventivo${p === r.rif ? ' rif' : ''}">
+          <div class="prev-head">
+            <h3>Preventivo ${p.numero ? 'n. ' + esc(p.numero) + ' ' : ''}del ${fmtData(p.data)} <span class="badge p-${p.stato}">${STATI_PREVENTIVO[p.stato]}</span></h3>
+            ${p.stato === 'accettato' && p.dataAccettazione ? `<span class="muted piccolo">accettato il ${fmtData(p.dataAccettazione)}</span>` : ''}
+          </div>
+          ${p.oggetto ? `<p>${nl2br(p.oggetto)}</p>` : ''}
+          <div class="prev-corpo">
+            ${(p.voci || []).length ? `<table class="tabella voci"><thead><tr><th>Prestazione</th><th class="num">Importo</th></tr></thead>
+              <tbody>${p.voci.map((v) => `<tr><td>${esc(v.descrizione)}</td><td class="num">${euro(v.importo)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nessuna voce inserita.</p>'}
+            ${htmlTotali(c, p)}
+          </div>
+          ${p.note ? `<p class="muted piccolo">${nl2br(p.note)}</p>` : ''}
+          <div class="riga-azioni">
+            ${htmlAllegato('preventivi', p)}
+            ${p.stato !== 'accettato' ? `<button class="btn small" data-act="prev-accettato" data-id="${p.id}">✓ Segna come accettato</button>` : ''}
+            <button class="btn small" data-act="prev-modifica" data-id="${p.id}">✎ Modifica</button>
+          </div>
+        </article>`;
+      }).join('') : '<p class="muted">Nessun preventivo. Inserisci le voci del tuo compenso ed eventualmente allega il PDF che hai inviato al committente.</p>'}
+    </section>
+
+    <section class="card">
+      <div class="sez-head"><h2>Fatture emesse</h2><button class="btn primary small" data-act="fatt-modifica">+ Nuova fattura</button></div>
+      ${fattOrd.length ? `<div class="tabella-wrap"><table class="tabella">
+        <thead><tr><th>N.</th><th>Data</th><th>Descrizione</th><th class="num">Imponibile</th><th class="num">Totale</th><th class="num">Netto</th><th>Pagamento</th><th></th></tr></thead>
+        <tbody>${fattOrd.map((f) => {
+          const c = calcolaImporti(f.imponibile, f);
+          const scaduta = !f.incassata && f.scadenza && giorniA(f.scadenza) < 0;
+          return `<tr class="${scaduta ? 'ritardo' : ''}">
+            <td><strong>${esc(f.numero)}</strong></td><td>${fmtData(f.data)}</td>
+            <td>${esc(f.descrizione)}${f.note ? `<div class="muted piccolo">${esc(f.note)}</div>` : ''}</td>
+            <td class="num">${euro(c.imp)}</td><td class="num">${euro(c.totale)}</td><td class="num">${euro(c.netto)}</td>
+            <td>${f.incassata ? `<span class="badge p-accettato">Incassata</span> <span class="muted piccolo">${fmtData(f.dataIncasso)}</span>`
+              : `<span class="badge f-ordinato">Da incassare</span>${f.scadenza ? ' ' + htmlScadenza(f.scadenza, false) : ''}`}</td>
+            <td class="azioni-riga">${f.allegato ? `<button class="icon" data-act="allegato-apri" data-s="fatture" data-id="${f.id}" title="${esc(f.allegatoNome || 'Allegato')}">📎</button>` : ''}
+              ${!f.incassata ? `<button class="btn small" data-act="fatt-incassata" data-id="${f.id}">✓ Incassata</button>` : ''}
+              <button class="icon" data-act="fatt-modifica" data-id="${f.id}" title="Modifica">✎</button></td>
+          </tr>`;
+        }).join('')}
+        <tr class="riga-tot"><th colspan="3">Totale</th><th class="num">${euro(r.fatturato)}</th>
+          <th class="num">${euro(fatt.reduce((s, f) => s + calcolaImporti(f.imponibile, f).totale, 0))}</th>
+          <th class="num">${euro(fatt.reduce((s, f) => s + calcolaImporti(f.imponibile, f).netto, 0))}</th><th colspan="2"></th></tr>
+        </tbody></table></div>` : '<p class="muted">Nessuna fattura emessa.</p>'}
+    </section>`;
+}
+
+/* Campi comuni per percentuali e allegato nelle finestre di preventivo e fattura */
+function htmlCampiPercentuali(x) {
+  return `${campo({ k: 'cassaPerc', label: 'Cassa previdenziale %', type: 'number', min: 0, max: 100, step: '0.01' }, x.cassaPerc)}
+    ${campo({ k: 'ivaPerc', label: 'IVA %', type: 'number', min: 0, max: 100, step: '0.01' }, x.ivaPerc)}
+    ${campo({ k: 'ritenutaPerc', label: 'Ritenuta d\'acconto %', type: 'number', min: 0, max: 100, step: '0.01' }, x.ritenutaPerc)}`;
+}
+function htmlCampoAllegato(x) {
+  return `<label class="campo full"><span>${x.allegato ? 'Sostituisci allegato' : 'Allega file (PDF, immagine…)'}</span><input type="file" name="allegato" data-skip></label>
+    ${x.allegato ? `<label class="check full"><input type="checkbox" name="rimuoviAllegato"><span>Rimuovi l'allegato attuale (${esc(x.allegatoNome || '')})</span></label>` : ''}`;
+}
+/** Legge il file scelto nella finestra appena chiusa e aggiorna il record */
+function applicaAllegato(rec, r) {
+  const file = $('#modal input[name=allegato]')?.files[0];
+  if (file) {
+    rec.allegato = file;
+    rec.allegatoNome = file.name;
+    rec.allegatoTipo = file.type;
+  } else if (r.rimuoviAllegato) {
+    delete rec.allegato; delete rec.allegatoNome; delete rec.allegatoTipo;
+  }
+  delete rec.rimuoviAllegato;
+}
+
+function righeVoce(v = {}, i) {
+  return `<div class="voce-riga">
+    <input name="voce_d_${i}" value="${esc(v.descrizione)}" placeholder="es. Progettazione e pratica edilizia" list="voci-list">
+    <input name="voce_i_${i}" type="number" step="0.01" min="0" value="${esc(v.importo)}" placeholder="€" data-inp="calc-prev">
+    <button type="button" class="icon" data-act="voce-rimuovi" title="Rimuovi">✕</button>
+  </div>`;
+}
+const VOCI_SUGGERITE = ['Verifica della regolarità edilizia e urbanistica', 'Rilievo dello stato di fatto', 'Progetto architettonico', 'Pratica edilizia (CILA/SCIA)',
+  'Direzione dei lavori', 'Contabilità e SAL', 'Coordinamento della sicurezza', 'Aggiornamento catastale (DOCFA)', 'Attestato di prestazione energetica (APE)', 'Fine lavori e agibilità', 'Spese e diritti'];
+
+function calcolaInModal() {
+  const f = $('#modal form');
+  const box = $('#calc-box', f);
+  if (!box) return;
+  const g = (n) => f.elements[n]?.value;
+  let imp;
+  if (f.elements.imponibile) imp = Number(g('imponibile')) || 0;
+  else imp = $$('[name^=voce_i_]', f).reduce((s, el) => s + (Number(el.value) || 0), 0);
+  const x = { cassaPerc: g('cassaPerc'), ivaPerc: g('ivaPerc'), ritenutaPerc: g('ritenutaPerc') };
+  box.innerHTML = htmlTotali(calcolaImporti(imp, x), x);
+}
+changes['calc-prev'] = calcolaInModal;
+
+actions['voce-aggiungi'] = () => {
+  const box = $('#voci-box');
+  box.insertAdjacentHTML('beforeend', righeVoce({}, Date.now()));
+  $$('input', box.lastElementChild)[0].focus();
+};
+actions['voce-rimuovi'] = (el) => { el.closest('.voce-riga').remove(); calcolaInModal(); };
+
+actions['prev-modifica'] = async (el) => {
+  const p = ctx.prev.find((x) => x.id === el.dataset.id);
+  const val = p || { data: oggiISO(), stato: 'bozza', voci: [{}], ...percDefault() };
+  const attesa = apriModal({
+    titolo: p ? 'Modifica preventivo' : 'Nuovo preventivo',
+    largo: true,
+    extra: p ? 'Elimina' : null,
+    corpo: `<div class="griglia-campi">
+        ${campo({ k: 'numero', label: 'Numero' }, val.numero)}
+        ${campo({ k: 'data', label: 'Data', type: 'date', req: true }, val.data)}
+        ${campo({ k: 'stato', label: 'Stato', type: 'select', options: STATI_PREVENTIVO }, val.stato)}
+        ${campo({ k: 'dataAccettazione', label: 'Accettato il', type: 'date' }, val.dataAccettazione)}
+        ${campo({ k: 'oggetto', label: 'Oggetto', type: 'textarea', full: true, rows: 2, ph: 'es. Prestazioni professionali per la ristrutturazione dell\'appartamento' }, val.oggetto ?? (ctx.c.descrizione || ''))}
+      </div>
+      <h3>Voci del compenso</h3>
+      <div id="voci-box">${(val.voci || []).map((v, i) => righeVoce(v, i)).join('')}</div>
+      <button type="button" class="btn small" data-act="voce-aggiungi">+ Aggiungi voce</button>
+      <datalist id="voci-list">${VOCI_SUGGERITE.map((v) => `<option>${esc(v)}</option>`).join('')}</datalist>
+      <div class="griglia-campi spazio" data-inp="calc-prev">${htmlCampiPercentuali(val)}</div>
+      <div id="calc-box"></div>
+      <div class="griglia-campi">
+        ${campo({ k: 'note', label: 'Note (condizioni, modalità di pagamento…)', type: 'textarea', full: true, rows: 2 }, val.note)}
+        ${htmlCampoAllegato(val)}
+      </div>`,
+  });
+  calcolaInModal();
+  const r = await attesa;
+  if (!r) return;
+  if (r._extra) {
+    if (!await conferma('Eliminare questo preventivo?')) return;
+    await DB.del('preventivi', p.id);
+  } else {
+    const voci = Object.keys(r).filter((k) => k.startsWith('voce_d_')).map((k) => {
+      const i = k.slice(7);
+      return { descrizione: r[k], importo: r['voce_i_' + i] === '' ? '' : Number(r['voce_i_' + i]) };
+    }).filter((v) => v.descrizione || v.importo !== '');
+    const rec = { ...(p || { id: uid(), cantiereId: ctx.c.id, creato: Date.now() }) };
+    for (const k of ['numero', 'data', 'stato', 'dataAccettazione', 'oggetto', 'note', 'cassaPerc', 'ivaPerc', 'ritenutaPerc', 'rimuoviAllegato']) rec[k] = r[k];
+    rec.voci = voci;
+    if (rec.stato === 'accettato' && !rec.dataAccettazione) rec.dataAccettazione = oggiISO();
+    applicaAllegato(rec, r);
+    await DB.put('preventivi', rec);
+    toast('Preventivo salvato');
+  }
+  await ricaricaCollegati();
+  aggiornaTab();
+};
+
+actions['prev-accettato'] = async (el) => {
+  const p = ctx.prev.find((x) => x.id === el.dataset.id);
+  await DB.put('preventivi', { ...p, stato: 'accettato', dataAccettazione: p.dataAccettazione || oggiISO() });
+  await ricaricaCollegati();
+  aggiornaTab();
+  toast('Preventivo accettato');
+};
+
+/** Propone il numero successivo all'ultima fattura emessa (in qualunque cantiere) */
+async function prossimoNumeroFattura() {
+  const tutte = (await DB.all('fatture')).sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.creato || 0) - (a.creato || 0));
+  const anno = oggiISO().slice(0, 4);
+  const ultima = tutte.find((f) => (f.data || '').startsWith(anno));
+  if (!ultima) return tutte.length && /\//.test(tutte[0].numero || '') ? `1/${anno}` : '1';
+  const m = String(ultima.numero || '').match(/^(\D*)(\d+)(.*)$/);
+  return m ? m[1] + (Number(m[2]) + 1) + m[3] : '';
+}
+
+actions['fatt-modifica'] = async (el) => {
+  const f = ctx.fatt.find((x) => x.id === el.dataset.id);
+  const fatturato = ctx.fatt.reduce((s, x) => s + (Number(x.imponibile) || 0), 0);
+  const rif = preventivoRiferimento(ctx.prev);
+  const val = f || { numero: await prossimoNumeroFattura(), data: oggiISO(), ...percDefault(), ...(rif ? { cassaPerc: rif.cassaPerc, ivaPerc: rif.ivaPerc, ritenutaPerc: rif.ritenutaPerc } : {}) };
+  const attesa = apriModal({
+    titolo: f ? `Modifica fattura n. ${f.numero}` : 'Nuova fattura emessa',
+    largo: true,
+    extra: f ? 'Elimina' : null,
+    corpo: `${rif && !f ? `<p class="info">Preventivo: ${euro(imponibilePreventivo(rif))} · già fatturato: ${euro(fatturato)} · residuo: <strong>${euro(Math.max(0, imponibilePreventivo(rif) - fatturato))}</strong></p>` : ''}
+      <div class="griglia-campi" data-inp="calc-prev">
+        ${campo({ k: 'numero', label: 'Numero', req: true }, val.numero)}
+        ${campo({ k: 'data', label: 'Data', type: 'date', req: true }, val.data)}
+        ${campo({ k: 'descrizione', label: 'Descrizione', full: true, list: 'fatt-list', ph: 'es. Acconto 30% – progettazione e pratica edilizia' }, val.descrizione)}
+        ${campo({ k: 'imponibile', label: 'Imponibile (compenso) €', type: 'number', min: 0, step: '0.01', req: true }, val.imponibile)}
+        ${htmlCampiPercentuali(val)}
+      </div>
+      <datalist id="fatt-list"><option>Acconto</option><option>Acconto all'incarico</option><option>Compenso per progettazione e pratica edilizia</option><option>Direzione lavori – SAL</option><option>Saldo</option></datalist>
+      <div id="calc-box"></div>
+      <div class="griglia-campi">
+        ${campo({ k: 'scadenza', label: 'Scadenza pagamento', type: 'date' }, val.scadenza)}
+        <label class="check campo-check"><input type="checkbox" name="incassata"${val.incassata ? ' checked' : ''}><span>Incassata</span></label>
+        ${campo({ k: 'dataIncasso', label: 'Data incasso', type: 'date' }, val.dataIncasso)}
+        ${campo({ k: 'note', label: 'Note', type: 'textarea', full: true, rows: 2 }, val.note)}
+        ${htmlCampoAllegato(val)}
+      </div>`,
+  });
+  calcolaInModal();
+  const r = await attesa;
+  if (!r) return;
+  if (r._extra) {
+    if (!await conferma(`Eliminare la fattura n. ${f.numero}?`)) return;
+    await DB.del('fatture', f.id);
+  } else {
+    const rec = { ...(f || { id: uid(), cantiereId: ctx.c.id, creato: Date.now() }), ...r };
+    if (!rec.scadenza && !rec.incassata) rec.scadenza = aggiungiGiorni(rec.data, IMP.giorniPagamento ?? 30);
+    if (rec.incassata && !rec.dataIncasso) rec.dataIncasso = oggiISO();
+    if (!rec.incassata) rec.dataIncasso = '';
+    applicaAllegato(rec, r);
+    await DB.put('fatture', rec);
+    toast('Fattura salvata');
+  }
+  await ricaricaCollegati();
+  aggiornaTab();
+};
+
+actions['fatt-incassata'] = async (el) => {
+  const f = ctx.fatt.find((x) => x.id === el.dataset.id);
+  await DB.put('fatture', { ...f, incassata: true, dataIncasso: oggiISO() });
+  await ricaricaCollegati();
+  aggiornaTab();
+  toast(`Fattura n. ${f.numero} incassata`);
+};
+
+actions['allegato-apri'] = async (el) => {
+  const r = await DB.get(el.dataset.s, el.dataset.id);
+  if (!r?.allegato) return;
+  const url = URL.createObjectURL(r.allegato);
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  // le immagini e i PDF si aprono, gli altri file si scaricano
+  if (!/^(application\/pdf|image\/)/.test(r.allegatoTipo || r.allegato.type || '')) a.download = r.allegatoNome || 'allegato';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+
 /* ---------- Documenti ---------- */
 
 const DOCUMENTI = [
@@ -1154,6 +1464,10 @@ async function vistaImpostazioni() {
         <p class="muted piccolo">Compaiono nell'intestazione di verbali, lettere e cartello di cantiere.</p>
         <div class="griglia-campi">${CAMPI_IMP.map((f) => campo(f, IMP[f.k])).join('')}</div>
       </fieldset>
+      <fieldset><legend>Preventivi e fatture</legend>
+        <p class="muted piccolo">Valori proposti per i nuovi preventivi e le nuove fatture; si possono cambiare su ogni documento.</p>
+        <div class="griglia-campi">${CAMPI_FATTURAZIONE.map((f) => campo(f, IMP[f.k] ?? { cassaPerc: 4, ivaPerc: 22, ritenutaPerc: 0, giorniPagamento: 30 }[f.k])).join('')}</div>
+      </fieldset>
       <div class="barra-salva"><span class="spacer"></span><button class="btn primary">Salva</button></div>
     </form>
     <section class="card">
@@ -1178,14 +1492,14 @@ actions['backup-esporta'] = async () => {
   toast('Preparazione backup…');
   const out = { app: 'gestionale-cantieri', versione: 1, esportato: new Date().toISOString() };
   for (const s of DB.STORES) {
-    if (s === 'foto') continue;
-    out[s] = await DB.all(s);
+    out[s] = [];
+    for (const rec of await DB.all(s)) {
+      const r = {};
+      for (const [k, v] of Object.entries(rec)) r[k] = v instanceof Blob ? { __blob: await blobToDataURL(v) } : v;
+      out[s].push(r);
+    }
   }
-  out.foto = [];
-  for (const f of await DB.all('foto')) {
-    const { blob, thumb, ...meta } = f;
-    out.foto.push({ ...meta, blob: blob ? await blobToDataURL(blob) : null, thumb: thumb ? await blobToDataURL(thumb) : null });
-  }
+  out.versione = 2;
   scarica(new Blob([JSON.stringify(out)], { type: 'application/json' }), `backup-cantieri-${oggiISO()}.json`);
 };
 
@@ -1209,11 +1523,18 @@ changes['backup-importa'] = async (el) => {
   if (!r) return;
   if (r.modo === 'sostituisci') await DB.svuotaTutto();
   for (const s of DB.STORES) {
-    if (s === 'foto' || !Array.isArray(dati[s])) continue;
-    await DB.inserisciMolti(s, dati[s]);
-  }
-  for (const f of dati.foto || []) {
-    await DB.put('foto', { ...f, blob: f.blob ? await dataURLToBlob(f.blob) : null, thumb: f.thumb ? await dataURLToBlob(f.thumb) : null });
+    if (!Array.isArray(dati[s])) continue;
+    const lista = [];
+    for (const rec of dati[s]) {
+      const r = {};
+      for (const [k, v] of Object.entries(rec)) {
+        if (v && typeof v === 'object' && typeof v.__blob === 'string') r[k] = await dataURLToBlob(v.__blob);
+        else if (s === 'foto' && (k === 'blob' || k === 'thumb') && typeof v === 'string') r[k] = await dataURLToBlob(v); // backup della prima versione
+        else r[k] = v;
+      }
+      lista.push(r);
+    }
+    await DB.inserisciMolti(s, lista);
   }
   IMP = (await DB.get('impostazioni', 'professionista')) || IMP;
   toast('Backup ripristinato');
@@ -1223,6 +1544,11 @@ changes['backup-importa'] = async (el) => {
 /* ====================================================================== */
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const avevaController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+  // quando arriva una nuova versione dell'app, ricarica la pagina (se non ci sono modifiche in corso)
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (avevaController && !(ctx.vista === 'visita' && ctx.sporco) && !$('#modal').open) location.reload();
+  });
 }
 avvio().catch(errore);
