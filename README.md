@@ -32,13 +32,22 @@ Sul telefono puoi aggiungere l'app alla schermata Home, così si apre come un'ap
 - su iPhone apri il menu **Condividi** e scegli **Aggiungi alla schermata Home**;
 - su Android apri il menu **⋮** e scegli **Installa app**.
 
-## Dove sono salvati i dati
+- **Preventivo e fatture** per ogni cantiere: voci del compenso, cassa previdenziale, IVA e ritenuta, PDF allegati, scadenze e incassi. In prima pagina ci sono le fatture da incassare.
+- **Carta intestata dello studio** su tutti i documenti: logo in alto, filigrana e fascia con i recapiti presi dalle Impostazioni.
 
-Dati e foto restano **sul dispositivo**, nell'archivio del browser. Non vengono inviati a nessun server. Le foto vengono ridotte in automatico (circa 300–500 KB ciascuna).
+## Dove sono salvati i dati e sincronizzazione
 
-Questo comporta due cose:
-- **Fai backup regolari** da *Impostazioni → Esporta backup*. Il file `.json` contiene anche le foto. Se cancelli i dati del browser senza un backup, i cantieri vanno persi.
-- Per passare i cantieri da un dispositivo all'altro (ad esempio dal telefono al PC dello studio), esporta il backup da uno e usa *Ripristina da backup* sull'altro. La modalità "Unisci" aggiorna i cantieri senza cancellare gli altri.
+Dati e foto sono salvati nel browser di ogni dispositivo, così l'app funziona anche senza rete. Le foto vengono ridotte in automatico (circa 300–500 KB ciascuna).
+
+Per avere gli stessi cantieri su telefono e computer si attiva la **sincronizzazione** con un progetto [Supabase](https://supabase.com) personale (piano gratuito). Si configura una sola volta; le istruzioni passo passo sono in *Impostazioni → Sincronizzazione tra dispositivi*:
+1. crea un progetto Supabase (regione Europa);
+2. esegui lo script [`supabase.sql`](supabase.sql) nel *SQL Editor*;
+3. crea il tuo utente in *Authentication → Users*;
+4. su ogni dispositivo inserisci URL del progetto, chiave *anon / publishable*, email e password.
+
+Le modifiche vengono inviate pochi secondi dopo il salvataggio e ricevute ogni minuto, oppure quando si riapre l'app. Senza rete restano sul dispositivo e partono al ritorno della connessione. Se lo stesso dato viene modificato su due dispositivi, vince la modifica più recente. Ogni utente vede solo i propri dati, protetti da email e password.
+
+Il backup (*Impostazioni → Esporta backup*) resta utile come copia di sicurezza su chiavetta o disco.
 
 ## Pubblicazione
 
@@ -59,7 +68,10 @@ Poi apri http://localhost:8000.
 index.html            pagina principale
 css/style.css         grafica, anche per la stampa A4
 js/util.js            funzioni comuni, moduli e gestione delle immagini
-js/db.js              archivio locale (IndexedDB)
+js/db.js              archivio locale (IndexedDB) e coda delle modifiche
+js/sync.js            sincronizzazione con Supabase
+supabase.sql          preparazione del database online
+icons/                logo, filigrana e icone dell'app
 js/dati.js            fasi, liste di controllo e tabelle di valori
 js/documenti.js       modelli di verbali, avvisi e report
 js/app.js             schermate e logica

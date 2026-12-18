@@ -5,18 +5,21 @@
 const DOC = (() => {
   const nomeDL = (imp) => [imp.titolo, imp.nome].filter(Boolean).join(' ') || '____________________';
 
-  function intestazione(imp) {
-    const righe = [
-      imp.studio,
-      imp.indirizzo,
-      [imp.tel && 'Tel. ' + imp.tel, imp.email].filter(Boolean).join(' – '),
-      imp.pec && 'PEC ' + imp.pec,
-    ].filter(Boolean);
-    return `<header class="doc-head">
-      <div><div class="doc-nome">${esc(nomeDL(imp))}</div>
-      ${imp.ordine ? `<div class="doc-ordine">${esc(imp.ordine)}</div>` : ''}</div>
-      <div class="doc-recapiti">${righe.map(esc).join('<br>')}</div>
-    </header>`;
+  /* Carta intestata: logo in alto, filigrana e fascia con i recapiti in basso.
+     In stampa intestazione e fascia si ripetono su ogni pagina. */
+  function carta(html, imp) {
+    const col = (righe) => `<div class="cf-col">${righe.filter(Boolean).map(esc).join('<br>') || '&nbsp;'}</div>`;
+    const etich = (coppie) => `<div class="cf-col"><table>${coppie.filter(([, v]) => v).map(([l, v]) => `<tr><td class="cf-l">${l}</td><td>${esc(v)}</td></tr>`).join('')}</table></div>`;
+    const fascia = `<div class="cf-fascia">
+        ${col([imp.indirizzo, [imp.citta, imp.cap].filter(Boolean).join(' ')])}
+        ${etich([['mail', imp.email], ['pec', imp.pec]])}
+        ${etich([['tel', imp.tel], ['cell', imp.cell]])}
+      </div>`;
+    return `<img class="cf-filigrana" src="icons/filigrana.png" alt="">
+      <div class="cf-piede">${fascia}</div>
+      <table class="cf"><thead><tr><td><div class="cf-testa"><img src="icons/logo-oriz.png" alt="Tiziana Lombardi architetto"></div></td></tr></thead>
+      <tfoot><tr><td><div class="cf-spazio"></div></td></tr></tfoot>
+      <tbody><tr><td class="cf-corpo">${html}</td></tr></tbody></table>`;
   }
 
   function unita(c) {
@@ -45,7 +48,7 @@ const DOC = (() => {
       ${riga('Committente', c.committente)}
       ${riga('Titolo edilizio', titoloEdilizio(c))}
       ${riga('Impresa esecutrice', c.impresa)}
-      ${riga('Direttore dei Lavori', nomeDL(imp))}
+      ${riga('Direttore dei Lavori', [nomeDL(imp), imp.ordine].filter(Boolean).join(' – '))}
       ${extra.map(([l, v]) => riga(l, v)).join('')}
     </table>`;
   }
@@ -72,8 +75,7 @@ const DOC = (() => {
       ? promAperti.map((p) => '• ' + p.testo + (p.scadenza ? ` (entro il ${fmtData(p.scadenza)})` : '')).join('\n')
       : '';
     const crit = foto.filter((f) => f.tipo === 'criticita').length;
-    return `${intestazione(imp)}
-      <h1>Verbale di visita in cantiere n. ${esc(v.numero)}</h1>
+    return `      <h1>Verbale di visita in cantiere n. ${esc(v.numero)}</h1>
       ${tabellaCantiere(c, imp)}
       <p class="doc-testo">In data <strong>${fmtDataLunga(v.data)}</strong>${v.ora ? ` alle ore <strong>${esc(v.ora)}</strong>` : ''},
       il sottoscritto ${esc(nomeDL(imp))}, in qualità di Direttore dei Lavori, si è recato presso il cantiere in oggetto
@@ -123,8 +125,7 @@ const DOC = (() => {
 
   /* ---------- Comunicazione all'amministratore ---------- */
   function letteraAmministratore({ c, imp }) {
-    return `${intestazione(imp)}
-      <p class="doc-dest">Spett.le Amministratore<br><strong>${esc(c.amministratore || '________________')}</strong><br>
+    return `      <p class="doc-dest">Spett.le Amministratore<br><strong>${esc(c.amministratore || '________________')}</strong><br>
       Condominio ${esc(c.condominio || '')} – ${esc([c.indirizzo, c.comune].filter(Boolean).join(', '))}
       ${c.emailAmministratore ? `<br>${esc(c.emailAmministratore)}` : ''}</p>
       <p class="doc-testo"><strong>Oggetto:</strong> comunicazione di inizio lavori presso l'unità immobiliare ${esc(unita(c) || '')} – proprietà ${esc(c.committente || '')}.</p>
@@ -177,8 +178,7 @@ const DOC = (() => {
   /* ---------- Report fotografico ---------- */
   function reportFoto({ c, foto, imp, titolo = 'Documentazione fotografica' }) {
     const ord = [...foto].sort((a, b) => (a.data || '').localeCompare(b.data || '') || (a.creato || 0) - (b.creato || 0));
-    return `${intestazione(imp)}
-      <h1>${esc(titolo)}</h1>
+    return `      <h1>${esc(titolo)}</h1>
       ${tabellaCantiere(c, imp)}
       ${ord.length ? grigliaFoto(ord) : '<p><em>Nessuna fotografia.</em></p>'}
       ${luogoData(imp)}
@@ -190,8 +190,7 @@ const DOC = (() => {
     const salOrd = [...sal].sort((a, b) => (a.numero || 0) - (b.numero || 0));
     const totSal = salOrd.reduce((s, x) => s + (Number(x.importo) || 0), 0);
     const aperti = prom.filter((p) => !p.fatto);
-    return `${intestazione(imp)}
-      <h1>Relazione sullo stato del cantiere</h1>
+    return `      <h1>Relazione sullo stato del cantiere</h1>
       ${tabellaCantiere(c, imp, [['Avanzamento complessivo', avanzamento(c) + '%'], ['Data inizio lavori', fmtData(c.dataInizioLavori)], ['Fine lavori prevista', fmtData(c.dataFinePrevista)]])}
       <h3>Fasi</h3>
       <table class="doc-tab">
@@ -220,8 +219,7 @@ const DOC = (() => {
   /* ---------- Elenco documentazione di fine lavori ---------- */
   function fineLavori({ c, imp }) {
     const fasi = c.fasi.filter((f) => f.id === 'finelavori' || f.id === 'comune');
-    return `${intestazione(imp)}
-      <h1>Documentazione di fine lavori</h1>
+    return `      <h1>Documentazione di fine lavori</h1>
       ${tabellaCantiere(c, imp, [['Data inizio lavori', fmtData(c.dataInizioLavori)], ['Data fine lavori', fmtData(c.dataFineLavori)]])}
       ${fasi.map((f) => `<h3>${esc(nomeFase(f.id))}</h3>
         <table class="doc-tab"><thead><tr><th style="width:2.2em"></th><th>Documento / adempimento</th><th>Data</th></tr></thead><tbody>
@@ -231,5 +229,5 @@ const DOC = (() => {
       ${firme(['Il Direttore dei Lavori'])}`;
   }
 
-  return { verbale, avvisoCondomini, letteraAmministratore, cartello, reportFoto, statoCantiere, fineLavori, ubicazione, titoloEdilizio, nomeDL };
+  return { carta, verbale, avvisoCondomini, letteraAmministratore, cartello, reportFoto, statoCantiere, fineLavori, ubicazione, titoloEdilizio, nomeDL };
 })();

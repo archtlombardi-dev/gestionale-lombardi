@@ -1,8 +1,8 @@
 /* Service worker: rende l'app utilizzabile anche senza connessione in cantiere */
-const CACHE = 'cantieri-v2';
+const CACHE = 'cantieri-v5';
 const FILE = [
-  './', 'index.html', 'css/style.css?v=2', 'js/util.js?v=2', 'js/db.js?v=2', 'js/dati.js?v=2', 'js/documenti.js?v=2', 'js/app.js?v=2',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  './', 'index.html', 'css/style.css?v=5', 'js/util.js?v=5', 'js/db.js?v=5', 'js/dati.js?v=5', 'js/documenti.js?v=5', 'js/sync.js?v=5', 'js/app.js?v=5', 'supabase.sql',
+  'manifest.webmanifest', 'icons/logo-oriz.png', 'icons/filigrana.png', 'icons/marchio.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE)).then(() => self.skipWaiting()));

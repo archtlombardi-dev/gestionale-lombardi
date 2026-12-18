@@ -3,22 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Gestionale Cantieri</title>
-  <meta name="theme-color" content="#1f2d3d">
+  <title>Cantieri – Tiziana Lombardi architetto</title>
+  <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Cantieri">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/"><img src="icons/icon.svg" alt="" width="28" height="28"> <span>Cantieri</span></a>
+    <a class="brand" href="#/" title="Cantieri"><img src="icons/logo-oriz.png" alt="Tiziana Lombardi architetto"></a>
+    <button id="sync-stato" class="sync-stato" hidden data-act="sync-ora"></button>
     <nav class="nav">
       <a href="#/" data-nav="">Cantieri</a>
-      <a href="#/promemoria" data-nav="promemoria">Da verificare</a>
-      <a href="#/impostazioni" data-nav="impostazioni">Impostazioni</a>
+      <a href="#/promemoria" data-nav="promemoria" title="Da verificare"><span class="lungo">Da verificare</span><span class="corto">🔔</span></a>
+      <a href="#/impostazioni" data-nav="impostazioni" title="Impostazioni"><span class="lungo">Impostazioni</span><span class="corto">⚙</span></a>
     </nav>
   </header>
 
@@ -28,10 +29,11 @@
   <dialog id="modal"></dialog>
   <div id="toasts"></div>
 
-  <script src="js/util.js?v=2"></script>
-  <script src="js/db.js?v=2"></script>
-  <script src="js/dati.js?v=2"></script>
-  <script src="js/documenti.js?v=2"></script>
-  <script src="js/app.js?v=2"></script>
+  <script src="js/util.js?v=5"></script>
+  <script src="js/db.js?v=5"></script>
+  <script src="js/dati.js?v=5"></script>
+  <script src="js/documenti.js?v=5"></script>
+  <script src="js/sync.js?v=5"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

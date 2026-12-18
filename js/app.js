@@ -70,8 +70,10 @@ const CAMPI_IMP = [
   { k: 'ordine', label: 'Iscrizione all\'Ordine', ph: 'Ordine degli Architetti P.P.C. di … n. …', full: true },
   { k: 'studio', label: 'Studio' },
   { k: 'indirizzo', label: 'Indirizzo studio' },
-  { k: 'citta', label: 'Città (per la data dei documenti)' },
-  { k: 'tel', label: 'Telefono', type: 'tel' },
+  { k: 'citta', label: 'Città (anche per la data dei documenti)' },
+  { k: 'cap', label: 'CAP' },
+  { k: 'tel', label: 'Telefono studio', type: 'tel' },
+  { k: 'cell', label: 'Cellulare', type: 'tel' },
   { k: 'email', label: 'Email', type: 'email' },
   { k: 'pec', label: 'PEC', type: 'email' },
 ];
@@ -83,6 +85,9 @@ const CAMPI_IMP = [
 async function avvio() {
   IMP = (await DB.get('impostazioni', 'professionista')) || { id: 'professionista', titolo: 'Arch.' };
   window.addEventListener('hashchange', route);
+  SYNC.ascolta(mostraStatoSync);
+  SYNC.onCambio = aggiornaDaSync;
+  SYNC.avvia().catch(errore);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   route();
 }
@@ -122,6 +127,47 @@ function vai(hash) {
   if (location.hash === hash) route();
   else location.hash = hash;
 }
+
+/* ---------- Sincronizzazione: stato e aggiornamento della vista ---------- */
+
+function mostraStatoSync(st) {
+  const el = $('#sync-stato');
+  if (!el) return;
+  const ora = SYNC.cfg?.ultimaSync ? new Date(SYNC.cfg.ultimaSync).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+  const t = {
+    spento: ['', ''],
+    pronto: ['☁', 'Sincronizzazione attiva'],
+    ok: ['☁ ✓', `Sincronizzato${ora ? ' alle ' + ora : ''}`],
+    sync: ['☁ ⟳', st.msg || 'Sincronizzazione…'],
+    offline: ['☁ ✕', 'Offline: le modifiche sono salvate sul dispositivo e verranno inviate al ritorno della rete'],
+    errore: ['☁ ⚠', 'Errore di sincronizzazione: ' + st.msg],
+  }[st.fase] || ['', ''];
+  el.hidden = st.fase === 'spento';
+  el.className = 'sync-stato s-' + st.fase;
+  el.textContent = t[0];
+  el.title = t[1];
+  const info = $('#sync-info');
+  if (info && SYNC.attivo()) info.innerHTML = htmlInfoSync();
+}
+
+async function aggiornaDaSync() {
+  IMP = (await DB.get('impostazioni', 'professionista')) || IMP;
+  // non interrompe una visita in compilazione, una finestra aperta o l'anteprima di stampa
+  if ((ctx.vista === 'visita' && ctx.sporco) || $('#modal').open || !$('#stampa').hidden || ctx.vista === 'impostazioni' || ctx.vista === 'form-cantiere') {
+    toast('Arrivati aggiornamenti da un altro dispositivo');
+    return;
+  }
+  const y = window.scrollY;
+  const aperti = $$('details[open]').map((d) => d.id).filter(Boolean);
+  await route();
+  for (const id of aperti) { const d = document.getElementById(id); if (d) d.open = true; }
+  window.scrollTo(0, y);
+}
+actions['sync-ora'] = async () => {
+  if (!SYNC.attivo()) { vai('#/impostazioni'); return; }
+  await SYNC.sincronizza();
+  if (SYNC.stato.fase === 'errore') toast(SYNC.stato.msg, 'err');
+};
 
 function nonTrovato() {
   ctx = {};
@@ -493,12 +539,13 @@ function tabRiepilogo() {
 }
 
 submits['prom-veloce'] = async (f) => {
+  const cx = ctx;
   const testo = f.testo.value.trim();
   if (!testo) return;
   const p = { id: uid(), cantiereId: ctx.c.id, testo, scadenza: '', faseId: faseCorrente(ctx.c)?.id || '', fatto: false, creato: Date.now() };
   await DB.put('promemoria', p);
-  ctx.prom.push(p);
-  aggiornaTab();
+  cx.prom.push(p);
+  if (ctx === cx) aggiornaTab();
   toast('Promemoria aggiunto');
 };
 
@@ -947,11 +994,12 @@ function tabPromemoria() {
 }
 
 submits['prom-nuovo'] = async (form) => {
+  const cx = ctx;
   const d = leggiForm(form);
   const p = { id: uid(), cantiereId: ctx.c.id, testo: d.testo, scadenza: d.scadenza, faseId: d.faseId, fatto: false, creato: Date.now() };
   await DB.put('promemoria', p);
-  ctx.prom.push(p);
-  aggiornaTab();
+  cx.prom.push(p);
+  if (ctx === cx) aggiornaTab();
   toast('Promemoria aggiunto');
 };
 actions['prom-modifica'] = async (el) => {
@@ -1409,7 +1457,7 @@ actions.doc = async (el) => {
     }
     case 'avviso': return mostraStampa(DOC.avvisoCondomini({ c, imp: IMP }), nome('Avviso inizio lavori'));
     case 'amministratore': return mostraStampa(DOC.letteraAmministratore({ c, imp: IMP }), nome('Comunicazione amministratore'));
-    case 'cartello': return mostraStampa(DOC.cartello({ c, imp: IMP }), nome('Cartello di cantiere'));
+    case 'cartello': return mostraStampa(DOC.cartello({ c, imp: IMP }), nome('Cartello di cantiere'), false);
     case 'report': return mostraStampa(DOC.reportFoto({ c, foto: ctx.foto, imp: IMP }), nome('Report fotografico'));
     case 'stato': return mostraStampa(DOC.statoCantiere({ c, visite: ctx.visite, prom: ctx.prom, forn: ctx.forn, sal: ctx.sal, imp: IMP }), nome('Relazione stato cantiere'));
     case 'finelavori': return mostraStampa(DOC.fineLavori({ c, imp: IMP }), nome('Documentazione fine lavori'));
@@ -1419,14 +1467,15 @@ actions.doc = async (el) => {
 /* ---------- Anteprima di stampa ---------- */
 
 let titoloOriginale = document.title;
-function mostraStampa(html, titolo) {
+function mostraStampa(html, titolo, conCarta = true) {
+  if (conCarta) html = DOC.carta(html, IMP);
   const s = $('#stampa');
   s.innerHTML = `<div class="stampa-bar">
       <button class="btn ghost" data-act="stampa-chiudi">✕ Chiudi</button>
       <span class="muted piccolo nascondi-mobile">Puoi modificare il testo cliccandoci sopra prima di stampare.</span>
       <button class="btn primary" data-act="stampa-stampa">🖨 Stampa / Salva PDF</button>
     </div>
-    <div class="foglio" contenteditable="true" spellcheck="false">${html}</div>`;
+    <div class="foglio${conCarta ? '' : ' senza-carta'}" contenteditable="true" spellcheck="false">${html}</div>`;
   s.hidden = false;
   document.body.classList.add('in-stampa');
   titoloOriginale = document.title;
@@ -1461,7 +1510,7 @@ async function vistaImpostazioni() {
     <div class="page-head"><h1>Impostazioni</h1></div>
     <form class="form-grande" data-form="impostazioni">
       <fieldset><legend>Dati del professionista</legend>
-        <p class="muted piccolo">Compaiono nell'intestazione di verbali, lettere e cartello di cantiere.</p>
+        <p class="muted piccolo">Compaiono nella fascia in basso della carta intestata e nei dati di verbali, lettere e cartello di cantiere.</p>
         <div class="griglia-campi">${CAMPI_IMP.map((f) => campo(f, IMP[f.k])).join('')}</div>
       </fieldset>
       <fieldset><legend>Preventivi e fatture</legend>
@@ -1470,17 +1519,91 @@ async function vistaImpostazioni() {
       </fieldset>
       <div class="barra-salva"><span class="spacer"></span><button class="btn primary">Salva</button></div>
     </form>
+    <section class="card" id="sezione-sync">
+      <h2>Sincronizzazione tra dispositivi</h2>
+      <div id="sync-info">${htmlInfoSync()}</div>
+    </section>
     <section class="card">
       <h2>Backup dei dati</h2>
-      <p>I dati e le foto sono salvati <strong>solo su questo dispositivo</strong>, nel browser. Esporta un backup con regolarità
-      (ad esempio su chiavetta, cloud o via email) e usalo anche per trasferire i cantieri su un altro dispositivo.</p>
+      <p>Il backup è un file con tutti i dati e le foto. ${SYNC.attivo() ? 'Con la sincronizzazione attiva i dati sono già anche nel cloud, ma una copia ogni tanto (su chiavetta o disco) resta una buona precauzione.' : 'Senza sincronizzazione i dati sono salvati <strong>solo su questo dispositivo</strong>: esporta un backup con regolarità.'}</p>
       <p class="muted piccolo">${spazio} ${persist ? 'Archiviazione persistente attiva ✓' : 'Archiviazione persistente non confermata dal browser: esegui backup frequenti.'}</p>
       <div class="riga-azioni">
         <button class="btn primary" data-act="backup-esporta">⬇ Esporta backup</button>
         <label class="btn">⬆ Ripristina da backup<input type="file" accept=".json,application/json" hidden data-chg="backup-importa"></label>
       </div>
-    </section>`;
+    </section>`;  caricaSQL();
 }
+
+function htmlInfoSync() {
+  const cfg = SYNC.cfg;
+  const st = SYNC.stato;
+  if (SYNC.attivo()) {
+    return `<p>✓ Questo dispositivo è collegato al cloud come <strong>${esc(cfg.email)}</strong>.
+      Ogni modifica viene inviata in automatico e le modifiche fatte sugli altri dispositivi arrivano qui da sole.</p>
+      <p class="muted piccolo">Progetto: ${esc(cfg.url)}<br>Ultima sincronizzazione: ${cfg.ultimaSync ? new Date(cfg.ultimaSync).toLocaleString('it-IT') : 'mai'}
+      ${st.fase === 'sync' ? `<br>${esc(st.msg)}` : ''}</p>
+      ${st.fase === 'errore' ? `<p class="scad scaduta">⚠ ${esc(st.msg)}</p>` : ''}
+      ${st.fase === 'offline' ? '<p class="scad">Offline: le modifiche restano sul dispositivo e verranno inviate al ritorno della rete.</p>' : ''}
+      <div class="riga-azioni">
+        <button class="btn primary" data-act="sync-ora">⟳ Sincronizza ora</button>
+        <button class="btn danger-ghost" data-act="sync-scollega">Scollega questo dispositivo</button>
+      </div>`;
+  }
+  return `<p>Collega telefono, tablet e computer allo stesso archivio online: cantieri, visite, foto, preventivi e fatture
+    saranno uguali su tutti i dispositivi. L'app continua a funzionare anche senza rete e invia le modifiche appena la connessione torna.</p>
+    <details class="istruzioni"><summary><strong>Prima volta: come preparare l'archivio online (10 minuti)</strong></summary>
+      <ol>
+        <li>Vai su <a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a> e crea un account gratuito.</li>
+        <li>Crea un nuovo progetto (<em>New project</em>): scegli un nome, una password per il database e come regione <strong>Europe (Frankfurt)</strong>.</li>
+        <li>Nel progetto apri <strong>SQL Editor</strong>, incolla lo script qui sotto e premi <strong>Run</strong>.
+          <div class="sql-box"><button type="button" class="btn small" data-act="sql-copia">📋 Copia lo script</button><pre id="sql-testo">Caricamento…</pre></div></li>
+        <li>Apri <strong>Authentication → Users → Add user → Create new user</strong>: inserisci la tua email e una password e spunta <em>Auto Confirm User</em>.</li>
+        <li>Apri <strong>Project Settings → API</strong> (o <em>Data API</em>) e copia <strong>Project URL</strong> e la chiave <strong>anon / publishable</strong>.</li>
+        <li>Compila il modulo qui sotto. Poi ripeti solo questo ultimo passo sugli altri dispositivi, con gli stessi dati.</li>
+      </ol>
+    </details>
+    <form class="griglia-campi" data-form="sync-collega">
+      ${campo({ k: 'url', label: 'Project URL', req: true, ph: 'https://xxxxxxxx.supabase.co', full: true }, cfg?.url)}
+      ${campo({ k: 'key', label: 'Chiave anon / publishable', req: true, full: true }, cfg?.key)}
+      ${campo({ k: 'email', label: 'Email', type: 'email', req: true }, cfg?.email)}
+      ${campo({ k: 'password', label: 'Password', type: 'password', req: true }, '')}
+      <div class="campo full"><button class="btn primary">Collega questo dispositivo</button></div>
+    </form>
+    <p class="muted piccolo">I dati già presenti su questo dispositivo verranno caricati nel cloud e uniti a quelli degli altri dispositivi.</p>`;
+}
+
+async function caricaSQL() {
+  const pre = $('#sql-testo');
+  if (!pre) return;
+  try { pre.textContent = await (await fetch('supabase.sql')).text(); } catch { pre.textContent = 'Script non disponibile offline: lo trovi nel file supabase.sql del progetto.'; }
+}
+actions['sql-copia'] = async () => {
+  await navigator.clipboard.writeText($('#sql-testo').textContent);
+  toast('Script copiato');
+};
+submits['sync-collega'] = async (form) => {
+  const d = leggiForm(form);
+  const btn = $('button', form.lastElementChild);
+  btn.disabled = true;
+  btn.textContent = 'Collegamento…';
+  try {
+    await SYNC.collega(d);
+    if (SYNC.stato.fase === 'errore') throw new Error(SYNC.stato.msg);
+    toast('Dispositivo collegato e sincronizzato');
+  } catch (e) {
+    errore(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Collega questo dispositivo';
+    if ($('#sync-info')) { $('#sync-info').innerHTML = htmlInfoSync(); caricaSQL(); }
+  }
+};
+actions['sync-scollega'] = async () => {
+  if (!await conferma('Scollegare questo dispositivo dal cloud? I dati restano sul dispositivo ma non verranno più sincronizzati.', 'Scollega')) return;
+  await SYNC.scollega();
+  $('#sync-info').innerHTML = htmlInfoSync();
+  caricaSQL();
+};
 
 submits.impostazioni = async (form) => {
   IMP = { id: 'professionista', ...leggiForm(form) };
@@ -1494,8 +1617,12 @@ actions['backup-esporta'] = async () => {
   for (const s of DB.STORES) {
     out[s] = [];
     for (const rec of await DB.all(s)) {
+      if (s === 'impostazioni' && rec.id === DB.ID_SYNC) continue;
       const r = {};
-      for (const [k, v] of Object.entries(rec)) r[k] = v instanceof Blob ? { __blob: await blobToDataURL(v) } : v;
+      for (const [k, v] of Object.entries(rec)) {
+        if (k === '_up') continue;
+        r[k] = v instanceof Blob ? { __blob: await blobToDataURL(v), name: v.name } : v;
+      }
       out[s].push(r);
     }
   }
@@ -1526,9 +1653,14 @@ changes['backup-importa'] = async (el) => {
     if (!Array.isArray(dati[s])) continue;
     const lista = [];
     for (const rec of dati[s]) {
+      if (s === 'impostazioni' && rec.id === DB.ID_SYNC) continue;
       const r = {};
       for (const [k, v] of Object.entries(rec)) {
-        if (v && typeof v === 'object' && typeof v.__blob === 'string') r[k] = await dataURLToBlob(v.__blob);
+        if (k === '_up') continue;
+        if (v && typeof v === 'object' && typeof v.__blob === 'string') {
+          const b = await dataURLToBlob(v.__blob);
+          r[k] = v.name ? new File([b], v.name, { type: b.type }) : b;
+        }
         else if (s === 'foto' && (k === 'blob' || k === 'thumb') && typeof v === 'string') r[k] = await dataURLToBlob(v); // backup della prima versione
         else r[k] = v;
       }
