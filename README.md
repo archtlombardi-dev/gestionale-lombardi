@@ -20,6 +20,8 @@ Web app per seguire i cantieri dall'apertura alla chiusura della pratica. Si agg
 - **Promemoria "da verificare"** per cantiere, con scadenze. In prima pagina c'è l'elenco di tutti quelli ancora aperti.
 - **Forniture** (ordini, consegne previste ed effettive, DDT, ritardi) e **SAL** (percentuale e importi).
 - **Documenti pronti da stampare o salvare in PDF**: avviso di inizio lavori ai condomini, lettera all'amministratore, cartello di cantiere, report fotografico, relazione sullo stato del cantiere, elenco della documentazione di fine lavori. Prima di stampare si può correggere il testo direttamente nell'anteprima.
+- **Preventivo e fatture** per ogni cantiere: voci del compenso, cassa previdenziale, IVA e ritenuta, PDF allegati, scadenze e incassi. In prima pagina ci sono le fatture da incassare.
+- **Carta intestata dello studio** su tutti i documenti: logo in alto, filigrana e fascia con i recapiti presi dalle Impostazioni.
 
 ## Come si usa
 
@@ -31,9 +33,6 @@ Web app per seguire i cantieri dall'apertura alla chiusura della pratica. Si agg
 Sul telefono puoi aggiungere l'app alla schermata Home, così si apre come un'app normale e funziona anche senza rete:
 - su iPhone apri il menu **Condividi** e scegli **Aggiungi alla schermata Home**;
 - su Android apri il menu **⋮** e scegli **Installa app**.
-
-- **Preventivo e fatture** per ogni cantiere: voci del compenso, cassa previdenziale, IVA e ritenuta, PDF allegati, scadenze e incassi. In prima pagina ci sono le fatture da incassare.
-- **Carta intestata dello studio** su tutti i documenti: logo in alto, filigrana e fascia con i recapiti presi dalle Impostazioni.
 
 ## Dove sono salvati i dati e sincronizzazione
 
